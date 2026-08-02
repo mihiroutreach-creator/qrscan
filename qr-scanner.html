@@ -1,0 +1,446 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>ScanSheet — QR to Excel</title>
+<link rel="icon" href="data:,">
+<style>
+  :root{
+    --bg:#0B0E0C;
+    --surface:#12160F;
+    --surface-2:#171C15;
+    --line:#232B21;
+    --accent:#39FF88;
+    --accent-dim:#1F6B45;
+    --accent-soft:rgba(57,255,136,0.12);
+    --text:#E8ECE9;
+    --muted:#7C8A80;
+    --danger:#FF5C5C;
+    --font-display:'Space Grotesk', 'Segoe UI', sans-serif;
+    --font-body:'Inter', 'Segoe UI', sans-serif;
+    --font-mono:'JetBrains Mono', 'SFMono-Regular', Consolas, monospace;
+  }
+
+  @font-face{
+    font-family:'Space Grotesk';
+    src:local('Space Grotesk');
+  }
+
+  *{box-sizing:border-box; -webkit-tap-highlight-color:transparent;}
+
+  html,body{
+    margin:0; padding:0; height:100%;
+    background:var(--bg); color:var(--text);
+    font-family:var(--font-body);
+    overscroll-behavior:none;
+  }
+
+  body{
+    display:flex; flex-direction:column;
+    min-height:100dvh;
+  }
+
+  header{
+    padding:16px 18px 10px;
+    display:flex; align-items:baseline; justify-content:space-between;
+    border-bottom:1px solid var(--line);
+    background:linear-gradient(180deg, var(--surface), var(--bg));
+  }
+
+  header .brand{
+    font-family:var(--font-display);
+    font-weight:700; font-size:19px;
+    letter-spacing:0.01em;
+    display:flex; align-items:center; gap:8px;
+  }
+  header .brand .dot{
+    width:8px; height:8px; border-radius:50%;
+    background:var(--accent);
+    box-shadow:0 0 8px 1px var(--accent);
+    animation:pulse 1.8s ease-in-out infinite;
+  }
+  @keyframes pulse{
+    0%,100%{opacity:1;} 50%{opacity:.35;}
+  }
+  header .count{
+    font-family:var(--font-mono);
+    font-size:12px; color:var(--muted);
+  }
+  header .count b{color:var(--accent); font-weight:600;}
+
+  /* CAMERA / SCANNER */
+  .scanner-wrap{
+    position:relative;
+    margin:16px;
+    border-radius:18px;
+    overflow:hidden;
+    background:#000;
+    aspect-ratio:1/1;
+    border:1px solid var(--line);
+    box-shadow:0 0 0 1px rgba(0,0,0,.4), 0 12px 30px -14px rgba(0,0,0,.7);
+  }
+  video{
+    width:100%; height:100%; object-fit:cover;
+    display:block;
+    filter:saturate(1.05) contrast(1.03);
+  }
+  canvas{display:none;}
+
+  .reticle{
+    position:absolute; inset:0;
+    display:flex; align-items:center; justify-content:center;
+    pointer-events:none;
+  }
+  .frame{
+    position:relative;
+    width:64%; height:64%;
+  }
+  .frame .corner{
+    position:absolute; width:26px; height:26px;
+    border:3px solid var(--accent);
+    filter:drop-shadow(0 0 4px var(--accent));
+  }
+  .frame .corner.tl{top:0; left:0; border-right:none; border-bottom:none; border-radius:6px 0 0 0;}
+  .frame .corner.tr{top:0; right:0; border-left:none; border-bottom:none; border-radius:0 6px 0 0;}
+  .frame .corner.bl{bottom:0; left:0; border-right:none; border-top:none; border-radius:0 0 0 6px;}
+  .frame .corner.br{bottom:0; right:0; border-left:none; border-top:none; border-radius:0 0 6px 0;}
+
+  .laser{
+    position:absolute; left:4%; right:4%; height:2px;
+    background:linear-gradient(90deg, transparent, var(--accent), transparent);
+    box-shadow:0 0 10px 1px var(--accent);
+    animation:sweep 2.2s cubic-bezier(.65,0,.35,1) infinite;
+    top:0;
+  }
+  @keyframes sweep{
+    0%{top:2%;} 50%{top:96%;} 100%{top:2%;}
+  }
+
+  .flash{
+    position:absolute; inset:0;
+    background:var(--accent);
+    opacity:0;
+    pointer-events:none;
+  }
+  .flash.hit{
+    animation:flashhit .38s ease-out;
+  }
+  @keyframes flashhit{
+    0%{opacity:.55;} 100%{opacity:0;}
+  }
+
+  .cam-state{
+    position:absolute; left:0; right:0; bottom:10px;
+    text-align:center;
+    font-family:var(--font-mono);
+    font-size:11px; letter-spacing:.04em;
+    color:var(--accent);
+    text-shadow:0 0 6px rgba(57,255,136,.5);
+  }
+
+  .cam-off{
+    position:absolute; inset:0;
+    display:flex; flex-direction:column; align-items:center; justify-content:center;
+    gap:12px;
+    background:var(--surface);
+    padding:20px; text-align:center;
+  }
+  .cam-off p{margin:0; color:var(--muted); font-size:13px; max-width:240px;}
+  .btn-start{
+    font-family:var(--font-display); font-weight:600; font-size:14px;
+    background:var(--accent); color:#062412;
+    border:none; padding:11px 22px; border-radius:999px;
+    cursor:pointer;
+  }
+
+  /* LOG */
+  .log-header{
+    display:flex; align-items:center; justify-content:space-between;
+    padding:0 18px; margin-top:4px;
+  }
+  .log-header h2{
+    font-family:var(--font-display); font-size:13px; font-weight:600;
+    text-transform:uppercase; letter-spacing:.08em; color:var(--muted);
+    margin:0;
+  }
+  .clear-link{
+    background:none; border:none; color:var(--muted);
+    font-family:var(--font-mono); font-size:11px;
+    text-decoration:underline; cursor:pointer; padding:4px;
+  }
+  .clear-link:active{color:var(--danger);}
+
+  main.list{
+    flex:1;
+    overflow-y:auto;
+    padding:10px 12px 90px;
+    display:flex; flex-direction:column; gap:8px;
+  }
+
+  .empty{
+    margin:40px 20px; text-align:center; color:var(--muted);
+    font-size:13px; line-height:1.6;
+  }
+  .empty b{color:var(--text);}
+
+  .row{
+    background:var(--surface);
+    border:1px solid var(--line);
+    border-radius:12px;
+    padding:11px 12px;
+    display:flex; align-items:center; gap:10px;
+    animation:rise .25s ease-out;
+  }
+  @keyframes rise{
+    from{opacity:0; transform:translateY(6px);}
+    to{opacity:1; transform:translateY(0);}
+  }
+  .row .idx{
+    font-family:var(--font-mono); font-size:11px; color:var(--accent-dim);
+    width:22px; flex-shrink:0; text-align:right;
+  }
+  .row .body{flex:1; min-width:0;}
+  .row .val{
+    font-family:var(--font-mono); font-size:13px; color:var(--text);
+    white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+  }
+  .row .meta{
+    font-family:var(--font-mono); font-size:10.5px; color:var(--muted);
+    margin-top:2px;
+  }
+  .row .del{
+    background:none; border:none; color:var(--muted);
+    font-size:16px; line-height:1; padding:6px; cursor:pointer;
+    flex-shrink:0;
+  }
+  .row .del:active{color:var(--danger);}
+
+  footer{
+    position:fixed; left:0; right:0; bottom:0;
+    padding:12px 16px calc(14px + env(safe-area-inset-bottom));
+    background:linear-gradient(0deg, var(--bg) 60%, rgba(11,14,12,0));
+    display:flex; gap:10px;
+  }
+  .export-btn{
+    flex:1;
+    font-family:var(--font-display); font-weight:700; font-size:15px;
+    background:var(--accent); color:#062412;
+    border:none; border-radius:14px; padding:14px;
+    display:flex; align-items:center; justify-content:center; gap:8px;
+    cursor:pointer;
+  }
+  .export-btn:disabled{
+    background:var(--surface-2); color:var(--muted);
+  }
+  .export-btn svg{width:18px; height:18px;}
+
+  .toast{
+    position:fixed; left:50%; bottom:90px;
+    transform:translateX(-50%) translateY(10px);
+    background:var(--surface-2); border:1px solid var(--line);
+    color:var(--text); font-size:12.5px; font-family:var(--font-body);
+    padding:10px 16px; border-radius:10px;
+    opacity:0; pointer-events:none;
+    transition:opacity .2s ease, transform .2s ease;
+    white-space:nowrap;
+    z-index:20;
+  }
+  .toast.show{opacity:1; transform:translateX(-50%) translateY(0);}
+</style>
+</head>
+<body>
+
+<header>
+  <div class="brand"><span class="dot"></span>ScanSheet</div>
+  <div class="count"><b id="countNum">0</b> scanned</div>
+</header>
+
+<div class="scanner-wrap" id="scannerWrap">
+  <video id="video" playsinline muted autoplay></video>
+  <canvas id="canvas"></canvas>
+  <div class="flash" id="flash"></div>
+  <div class="reticle">
+    <div class="frame">
+      <div class="corner tl"></div><div class="corner tr"></div>
+      <div class="corner bl"></div><div class="corner br"></div>
+      <div class="laser" id="laser"></div>
+    </div>
+  </div>
+  <div class="cam-state" id="camState"></div>
+  <div class="cam-off" id="camOff">
+    <p>Point your camera at a QR code. Scans are added below and can be exported to an Excel file.</p>
+    <button class="btn-start" id="startBtn">Start camera</button>
+  </div>
+</div>
+
+<div class="log-header">
+  <h2>Scan log</h2>
+  <button class="clear-link" id="clearBtn">Clear all</button>
+</div>
+
+<main class="list" id="list">
+  <div class="empty" id="emptyMsg">No scans yet. <b>Tap "Start camera"</b> above, then aim at a QR code — it'll show up here automatically.</div>
+</main>
+
+<footer>
+  <button class="export-btn" id="exportBtn" disabled>
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="12" y1="18" x2="12" y2="12"/><line x1="9" y1="15" x2="15" y2="15"/></svg>
+    Export to Excel
+  </button>
+</footer>
+
+<div class="toast" id="toast"></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jsQR/1.4.0/jsQR.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script>
+  const video = document.getElementById('video');
+  const canvas = document.getElementById('canvas');
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  const camState = document.getElementById('camState');
+  const camOff = document.getElementById('camOff');
+  const startBtn = document.getElementById('startBtn');
+  const flash = document.getElementById('flash');
+  const laser = document.getElementById('laser');
+  const list = document.getElementById('list');
+  const emptyMsg = document.getElementById('emptyMsg');
+  const countNum = document.getElementById('countNum');
+  const exportBtn = document.getElementById('exportBtn');
+  const clearBtn = document.getElementById('clearBtn');
+  const toastEl = document.getElementById('toast');
+
+  let scans = [];       // {value, time}
+  let scanning = false;
+  let stream = null;
+  let lastValue = null;
+  let lastTime = 0;
+  const DUPLICATE_WINDOW_MS = 4000; // ignore identical code re-scanned within this window
+
+  function toast(msg){
+    toastEl.textContent = msg;
+    toastEl.classList.add('show');
+    clearTimeout(toast._t);
+    toast._t = setTimeout(()=>toastEl.classList.remove('show'), 1600);
+  }
+
+  async function startCamera(){
+    try{
+      stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: { ideal: 'environment' }, width:{ideal:1280}, height:{ideal:1280} },
+        audio:false
+      });
+      video.srcObject = stream;
+      await video.play();
+      camOff.style.display = 'none';
+      camState.textContent = 'SCANNING…';
+      scanning = true;
+      requestAnimationFrame(tick);
+    }catch(err){
+      camState.textContent = '';
+      let msg = 'Could not access camera.';
+      if(location.protocol !== 'https:' && location.hostname !== 'localhost'){
+        msg = 'Camera needs HTTPS. Host this file online (e.g. Netlify/GitHub Pages) then open it in Chrome.';
+      }else if(err.name === 'NotAllowedError'){
+        msg = 'Camera permission was denied. Allow camera access in your browser settings and reload.';
+      }
+      camOff.querySelector('p').textContent = msg;
+      camOff.style.display = 'flex';
+      startBtn.textContent = 'Try again';
+    }
+  }
+
+  function tick(){
+    if(!scanning) return;
+    if(video.readyState === video.HAVE_ENOUGH_DATA){
+      canvas.width = video.videoWidth;
+      canvas.height = video.videoHeight;
+      ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+      const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+      const code = jsQR(imageData.data, imageData.width, imageData.height, { inversionAttempts:'dontInvert' });
+      if(code && code.data){
+        handleDetected(code.data);
+      }
+    }
+    requestAnimationFrame(tick);
+  }
+
+  function handleDetected(value){
+    const now = Date.now();
+    if(value === lastValue && (now - lastTime) < DUPLICATE_WINDOW_MS) return;
+    lastValue = value;
+    lastTime = now;
+
+    flash.classList.remove('hit'); void flash.offsetWidth; flash.classList.add('hit');
+    if(navigator.vibrate) navigator.vibrate(60);
+
+    const record = { value, time: new Date() };
+    scans.unshift(record);
+    fullRerender();
+    toast('Scanned ✓');
+  }
+
+  function fullRerender(){
+    list.querySelectorAll('.row').forEach(r=>r.remove());
+    scans.forEach((rec, i)=>{
+      const n = scans.length - i;
+      list.appendChild(buildRow(rec, n));
+    });
+    emptyMsg.style.display = scans.length ? 'none' : 'block';
+    countNum.textContent = scans.length;
+    exportBtn.disabled = scans.length === 0;
+  }
+
+  function buildRow(rec, n){
+    const row = document.createElement('div');
+    row.className = 'row';
+    const timeStr = rec.time.toLocaleTimeString([], {hour:'2-digit', minute:'2-digit', second:'2-digit'});
+    row.innerHTML = `
+      <div class="idx">${n}</div>
+      <div class="body">
+        <div class="val">${escapeHtml(rec.value)}</div>
+        <div class="meta">${timeStr}</div>
+      </div>
+      <button class="del" title="Remove">✕</button>
+    `;
+    row.querySelector('.del').addEventListener('click', ()=>{
+      const i = scans.indexOf(rec);
+      if(i > -1) scans.splice(i,1);
+      fullRerender();
+    });
+    return row;
+  }
+
+  function escapeHtml(s){
+    return s.replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  }
+
+  clearBtn.addEventListener('click', ()=>{
+    if(!scans.length) return;
+    if(confirm('Clear all scanned codes?')){
+      scans = [];
+      fullRerender();
+    }
+  });
+
+  exportBtn.addEventListener('click', ()=>{
+    if(!scans.length) return;
+    const data = scans.slice().reverse().map((rec, i)=>({
+      '#': i+1,
+      'QR Value': rec.value,
+      'Date': rec.time.toLocaleDateString(),
+      'Time': rec.time.toLocaleTimeString()
+    }));
+    const ws = XLSX.utils.json_to_sheet(data);
+    ws['!cols'] = [{wch:5},{wch:50},{wch:14},{wch:12}];
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'QR Scans');
+    const stamp = new Date().toISOString().slice(0,19).replace(/[:T]/g,'-');
+    XLSX.writeFile(wb, `qr-scans-${stamp}.xlsx`);
+    toast('Excel file downloaded');
+  });
+
+  startBtn.addEventListener('click', startCamera);
+</script>
+</body>
+</html>
